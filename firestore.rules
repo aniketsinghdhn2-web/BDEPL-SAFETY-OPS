@@ -1,0 +1,590 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSupervisor() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'aniketsinghdhn2@gmail.com' &&
+          request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160 && !id.matches('.*/.*');
+    }
+
+    function userEmailLower() {
+      return ('email' in request.auth.token && request.auth.token.email is string)
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isEmailApproved() {
+      return userEmailLower() != '' &&
+        exists(/databases/$(database)/documents/team_allowlist/$(userEmailLower())) &&
+        get(/databases/$(database)/documents/team_allowlist/$(userEmailLower())).data.status == 'APPROVED';
+    }
+
+    function isAuthorizedMember() {
+      return isSignedIn() && (isSupervisor() || isEmailApproved());
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidJobRole(r) {
+      return r in ['OPERATOR', 'ENGINEER', 'SUPERVISOR', 'MANAGER', 'SAFETY_OFFICER'];
+    }
+
+    function isValidAccessStatus(s) {
+      return s in ['PENDING', 'APPROVED', 'BLOCKED'];
+    }
+
+    function isValidZone(z) {
+      return z in ['PLANT_10KM', 'NOAMUNDI', 'JODA_EAST', 'KATAMATI', 'WEST_BOKARO'];
+    }
+
+    function isValidShift(s) {
+      return s in ['SHIFT_A', 'SHIFT_B', 'SHIFT_C', 'GENERAL'];
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.role in ['OPERATOR', 'SUPERVISOR'] &&
+             (!('jobRole' in data) || isValidJobRole(data.jobRole)) &&
+             (!('accessStatus' in data) || isValidAccessStatus(data.accessStatus)) &&
+             (!('idProofType' in data) || data.idProofType == '' || data.idProofType in ['SP_CARD', 'WORK_ORDER', 'AADHAAR_MASKED', 'COMPANY_ID']) &&
+             isValidZone(data.assignedZone) &&
+             isValidShift(data.shiftPreference) &&
+             isOptionalString(data, 'employeeCode', 32) &&
+             isOptionalString(data, 'spNumber', 48) &&
+             isOptionalString(data, 'workOrderNo', 64) &&
+             isOptionalString(data, 'idProofNumber', 48) &&
+             isOptionalString(data, 'profilePhotoBase64', 80000) &&
+             isOptionalString(data, 'idProofPhotoBase64', 80000) &&
+             isOptionalString(data, 'accessNote', 300) &&
+             isOptionalBool(data, 'onboardingCompleted') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAllowlistEntry(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             isValidAccessStatus(data.status) &&
+             (!('jobRole' in data) || isValidJobRole(data.jobRole)) &&
+             isOptionalString(data, 'displayName', 80) &&
+             isOptionalString(data, 'note', 300) &&
+             isOptionalString(data, 'updatedBy', 160) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShiftLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 80 &&
+             isValidShift(data.shift) &&
+             isValidZone(data.zone) &&
+             data.shiftDate is string && data.shiftDate.size() == 10 && data.shiftDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.ppeConfirmed is bool &&
+             data.status in ['CHECKED_IN', 'CHECKED_OUT'] &&
+             isOptionalString(data, 'employeeCode', 32) &&
+             isOptionalString(data, 'notes', 300) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSafetyReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reporterName is string && data.reporterName.size() >= 2 && data.reporterName.size() <= 80 &&
+             data.reportType in ['NEAR_MISS', 'UNSAFE_CONDITION', 'UNSAFE_ACT', 'JCC', 'MASS_MEETING', 'INCIDENT'] &&
+             data.severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+             data.location is string && data.location.size() >= 2 && data.location.size() <= 100 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+             data.status in ['OPEN', 'IN_REVIEW', 'CLOSED'] &&
+             isOptionalString(data, 'immediateAction', 500) &&
+             isOptionalString(data, 'supervisorNote', 500) &&
+             isOptionalString(data, 'targetDate', 20) &&
+             isOptionalString(data, 'photoBase64', 80000) &&
+             isOptionalString(data, 'photoCaption', 140) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComplianceCheck(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.inspectorName is string && data.inspectorName.size() >= 2 && data.inspectorName.size() <= 80 &&
+             data.category in ['PESO_EXPLOSIVES', 'TATA_STEEL_MINES', 'VEHICLE_FITNESS', 'MAGAZINE_AUDIT', 'PPE_SURVEY'] &&
+             data.siteLocation is string && data.siteLocation.size() >= 2 && data.siteLocation.size() <= 100 &&
+             data.passedCount is int && data.totalCount is int &&
+             data.totalCount >= 1 && data.totalCount <= 50 &&
+             data.passedCount >= 0 && data.passedCount <= data.totalCount &&
+             data.status in ['COMPLIANT', 'ACTION_REQUIRED', 'NON_COMPLIANT'] &&
+             isOptionalString(data, 'permitRef', 60) &&
+             isOptionalString(data, 'notes', 600) &&
+             isOptionalString(data, 'verifierNote', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidToolAsset(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.assetCode is string && data.assetCode.size() >= 2 && data.assetCode.size() <= 40 &&
+             data.toolName is string && data.toolName.size() >= 2 && data.toolName.size() <= 100 &&
+             data.category in ['CHARGING_HOSE', 'PUMP_UNIT', 'GAS_DETECTOR', 'EARTHING_KIT', 'PPE_KIT', 'TESTING_GAUGE', 'VEHICLE_GEAR'] &&
+             data.tagStatus in ['TAG_OK_GREEN', 'INSPECTION_DUE_AMBER', 'LOCKED_OUT_RED'] &&
+             data.assignedSite is string && data.assignedSite.size() >= 2 && data.assignedSite.size() <= 80 &&
+             data.lastInspectedBy is string && data.lastInspectedBy.size() >= 2 && data.lastInspectedBy.size() <= 80 &&
+             isOptionalString(data, 'assignedTo', 80) &&
+             isOptionalString(data, 'conditionNote', 500) &&
+             isOptionalString(data, 'nextDueDate', 20) &&
+             isOptionalString(data, 'photoBase64', 80000) &&
+             isOptionalString(data, 'photoCaption', 140) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSmeDispatch(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.operatorName is string && data.operatorName.size() >= 2 && data.operatorName.size() <= 80 &&
+             data.tripCode is string && data.tripCode.size() >= 2 && data.tripCode.size() <= 40 &&
+             data.vehicleNo is string && data.vehicleNo.size() >= 3 && data.vehicleNo.size() <= 30 &&
+             data.mineSite is string && data.mineSite.size() >= 2 && data.mineSite.size() <= 80 &&
+             data.productGrade in ['SME_MATRIX', 'BULK_EMULSION', 'SENSITIZED_SME'] &&
+             data.quantityTonnes is number && data.quantityTonnes > 0 && data.quantityTonnes <= 100 &&
+             data.escortVerified is bool &&
+             data.status in ['DISPATCHED', 'AT_MINE', 'CHARGING_DONE', 'DELIVERED'] &&
+             isOptionalString(data, 'benchCode', 40) &&
+             isOptionalString(data, 'driverName', 80) &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBlastReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reporterName is string && data.reporterName.size() >= 2 && data.reporterName.size() <= 80 &&
+             data.blastDate is string && data.blastDate.size() == 10 && data.blastDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.mineSite is string && data.mineSite.size() >= 2 && data.mineSite.size() <= 80 &&
+             data.suppliedTonnes is number && data.suppliedTonnes >= 0 && data.suppliedTonnes <= 500 &&
+             data.blastedTonnes is number && data.blastedTonnes >= 0 && data.blastedTonnes <= 500 &&
+             data.salesTonnes is number && data.salesTonnes >= 0 && data.salesTonnes <= 500 &&
+             data.saleAmountInr is number && data.saleAmountInr >= 0 && data.saleAmountInr <= 100000000 &&
+             data.paymentStatus in ['PENDING', 'GRN_RECEIVED', 'INVOICED', 'PAID'] &&
+             isOptionalString(data, 'benchCode', 40) &&
+             isOptionalString(data, 'invoiceNo', 60) &&
+             isOptionalString(data, 'invoiceDate', 20) &&
+             isOptionalString(data, 'grnNo', 60) &&
+             isOptionalString(data, 'paymentRef', 80) &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidManpowerRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 80 &&
+             isValidZone(data.assignedZone) &&
+             data.payMonth is string && data.payMonth.size() == 7 && data.payMonth.matches('^[0-9]{4}-[0-9]{2}$') &&
+             data.daysPresent is int && data.totalMonthDays is int &&
+             data.totalMonthDays >= 1 && data.totalMonthDays <= 31 &&
+             data.daysPresent >= 0 && data.daysPresent <= data.totalMonthDays &&
+             data.grossPayInr is number && data.grossPayInr >= 0 && data.grossPayInr <= 10000000 &&
+             data.pfContributionInr is number && data.pfContributionInr >= 0 && data.pfContributionInr <= 1000000 &&
+             data.esiContributionInr is number && data.esiContributionInr >= 0 && data.esiContributionInr <= 1000000 &&
+             data.netPayInr is number && data.netPayInr >= 0 && data.netPayInr <= 10000000 &&
+             data.paymentStatus in ['PENDING', 'PAID', 'HOLD'] &&
+             data.employmentStatus in ['ACTIVE', 'NOTICE', 'EXITED'] &&
+             data.noDuesCleared is bool &&
+             data.fnfStatus in ['NA', 'PENDING', 'SETTLED'] &&
+             data.fnfAmountInr is number && data.fnfAmountInr >= 0 && data.fnfAmountInr <= 10000000 &&
+             isOptionalString(data, 'employeeCode', 32) &&
+             isOptionalString(data, 'designation', 60) &&
+             isOptionalString(data, 'phone', 20) &&
+             isOptionalString(data, 'joiningDate', 20) &&
+             isOptionalString(data, 'uanPfNo', 30) &&
+             isOptionalString(data, 'esicNo', 30) &&
+             isOptionalString(data, 'exitDate', 20) &&
+             isOptionalString(data, 'remarks', 400) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkTask(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.assignedByName is string && data.assignedByName.size() >= 2 && data.assignedByName.size() <= 80 &&
+             data.assigneeName is string && data.assigneeName.size() >= 2 && data.assigneeName.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.frequency in ['DAILY', 'WEEKLY', 'ONE_TIME'] &&
+             data.priority in ['NORMAL', 'HIGH', 'URGENT'] &&
+             data.dueDate is string && data.dueDate.size() == 10 && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.noticeFlag is bool &&
+             data.status in ['OPEN', 'IN_PROGRESS', 'DONE'] &&
+             isOptionalString(data, 'assigneeEmail', 160) &&
+             isOptionalString(data, 'instructions', 600) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             (!('senderJobRole' in data) || isValidJobRole(data.senderJobRole)) &&
+             data.messageType in ['GENERAL', 'UPDATE', 'COMPLAINT'] &&
+             data.messageText is string && data.messageText.size() <= 1500 &&
+             isOptionalString(data, 'photoBase64', 80000) &&
+             (data.messageText.size() >= 1 || ('photoBase64' in data && data.photoBase64.size() >= 4)) &&
+             isOptionalBool(data, 'resolved') &&
+             isOptionalString(data, 'adminReply', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{uid} {
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /team_allowlist/{emailId} {
+      allow get: if isSignedIn() && isValidEmailId(emailId) && (userEmailLower() == emailId || isSupervisor());
+      allow list: if isSupervisor();
+      allow create: if isSupervisor() &&
+                       isValidEmailId(emailId) &&
+                       isValidAllowlistEntry(incoming()) &&
+                       incoming().keys().hasAll(['email', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['email', 'displayName', 'jobRole', 'status', 'note', 'updatedBy', 'createdAt', 'updatedAt']);
+      allow update: if isSupervisor() &&
+                       isValidEmailId(emailId) &&
+                       isValidAllowlistEntry(incoming()) &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'jobRole', 'status', 'note', 'updatedBy', 'updatedAt']);
+      allow delete: if isSupervisor() && isValidEmailId(emailId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isSupervisor());
+      allow list: if isSupervisor();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'OPERATOR' &&
+                       (!('accessStatus' in incoming()) || incoming().accessStatus == 'PENDING' || isSupervisor()) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'assignedZone', 'shiftPreference', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'jobRole', 'employeeCode', 'spNumber', 'workOrderNo', 'idProofType', 'idProofNumber', 'profilePhotoBase64', 'idProofPhotoBase64', 'onboardingCompleted', 'accessStatus', 'accessNote', 'assignedZone', 'shiftPreference', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isOwner(userId) && incoming().role == existing().role &&
+                          (!('accessStatus' in incoming()) || incoming().accessStatus == existing().accessStatus || (!('accessStatus' in existing()) && incoming().accessStatus == 'PENDING')) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'jobRole', 'employeeCode', 'spNumber', 'workOrderNo', 'idProofType', 'idProofNumber', 'profilePhotoBase64', 'idProofPhotoBase64', 'onboardingCompleted', 'assignedZone', 'shiftPreference', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'jobRole', 'employeeCode', 'spNumber', 'workOrderNo', 'idProofType', 'idProofNumber', 'onboardingCompleted', 'accessStatus', 'accessNote', 'assignedZone', 'shiftPreference', 'role', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+    }
+
+    match /shift_logs/{logId} {
+      allow get: if isAuthorizedMember() && isValidId(logId) && (existing().userId == request.auth.uid || isSupervisor());
+      allow list: if isAuthorizedMember() && (existing().userId == request.auth.uid || isSupervisor());
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(logId) &&
+                       isValidShiftLog(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'CHECKED_IN' &&
+                       incoming().keys().hasAll(['userId', 'memberName', 'shift', 'zone', 'shiftDate', 'ppeConfirmed', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'memberName', 'employeeCode', 'shift', 'zone', 'shiftDate', 'ppeConfirmed', 'status', 'notes', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(logId) &&
+                       isValidShiftLog(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().shiftDate == existing().shiftDate && (
+                         (existing().userId == request.auth.uid && existing().status == 'CHECKED_IN' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'zone', 'shift', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(logId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+
+    match /safety_reports/{reportId} {
+      // Shared safety alerts: any signed-in team member can read OPEN alerts (no PII stored).
+      allow get: if isAuthorizedMember() && isValidId(reportId) && (
+        existing().userId == request.auth.uid || isSupervisor() || existing().status == 'OPEN'
+      );
+      allow list: if isAuthorizedMember() && (
+        existing().userId == request.auth.uid || isSupervisor() || existing().status == 'OPEN'
+      );
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(reportId) &&
+                       isValidSafetyReport(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['userId', 'reporterName', 'reportType', 'severity', 'location', 'title', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'reporterName', 'reportType', 'severity', 'location', 'title', 'description', 'immediateAction', 'supervisorNote', 'targetDate', 'photoBase64', 'photoCaption', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(reportId) &&
+                       isValidSafetyReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid && existing().status != 'CLOSED' &&
+                          incoming().status == existing().status &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['reportType', 'severity', 'location', 'title', 'description', 'immediateAction', 'targetDate', 'photoBase64', 'photoCaption', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'supervisorNote', 'immediateAction', 'severity', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(reportId) && (
+        (existing().userId == request.auth.uid && existing().status == 'OPEN') || isSupervisor()
+      );
+    }
+
+    match /compliance_checks/{checkId} {
+      allow get: if isAuthorizedMember() && isValidId(checkId) && (existing().userId == request.auth.uid || isSupervisor());
+      allow list: if isAuthorizedMember() && (existing().userId == request.auth.uid || isSupervisor());
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(checkId) &&
+                       isValidComplianceCheck(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'inspectorName', 'category', 'siteLocation', 'passedCount', 'totalCount', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'inspectorName', 'category', 'siteLocation', 'permitRef', 'passedCount', 'totalCount', 'status', 'notes', 'verifierNote', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(checkId) &&
+                       isValidComplianceCheck(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'siteLocation', 'permitRef', 'passedCount', 'totalCount', 'status', 'notes', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifierNote', 'notes', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(checkId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+
+    match /tools/{toolId} {
+      allow get: if isAuthorizedMember() && isValidId(toolId) && (existing().userId == request.auth.uid || isSupervisor());
+      allow list: if isAuthorizedMember() && (existing().userId == request.auth.uid || isSupervisor());
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(toolId) &&
+                       isValidToolAsset(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'assetCode', 'toolName', 'category', 'tagStatus', 'assignedSite', 'lastInspectedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'assetCode', 'toolName', 'category', 'tagStatus', 'assignedSite', 'assignedTo', 'lastInspectedBy', 'conditionNote', 'nextDueDate', 'photoBase64', 'photoCaption', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(toolId) &&
+                       isValidToolAsset(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assetCode', 'toolName', 'category', 'tagStatus', 'assignedSite', 'assignedTo', 'lastInspectedBy', 'conditionNote', 'nextDueDate', 'photoBase64', 'photoCaption', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['tagStatus', 'assignedSite', 'assignedTo', 'lastInspectedBy', 'conditionNote', 'nextDueDate', 'photoBase64', 'photoCaption', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(toolId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+
+    match /dispatches/{dispatchId} {
+      allow get: if isAuthorizedMember() && isValidId(dispatchId) && (existing().userId == request.auth.uid || isSupervisor());
+      allow list: if isAuthorizedMember() && (existing().userId == request.auth.uid || isSupervisor());
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(dispatchId) &&
+                       isValidSmeDispatch(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'operatorName', 'tripCode', 'vehicleNo', 'mineSite', 'productGrade', 'quantityTonnes', 'escortVerified', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'operatorName', 'tripCode', 'vehicleNo', 'mineSite', 'benchCode', 'driverName', 'productGrade', 'quantityTonnes', 'escortVerified', 'status', 'notes', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(dispatchId) &&
+                       isValidSmeDispatch(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid && existing().status != 'DELIVERED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['vehicleNo', 'mineSite', 'benchCode', 'driverName', 'productGrade', 'quantityTonnes', 'escortVerified', 'status', 'notes', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quantityTonnes', 'escortVerified', 'notes', 'benchCode', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(dispatchId) && (
+        (existing().userId == request.auth.uid && existing().status != 'DELIVERED') || isSupervisor()
+      );
+    }
+
+    match /blast_reports/{reportId} {
+      allow get: if isAuthorizedMember() && isValidId(reportId) && (existing().userId == request.auth.uid || isSupervisor());
+      allow list: if isAuthorizedMember() && (existing().userId == request.auth.uid || isSupervisor());
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(reportId) &&
+                       isValidBlastReport(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'reporterName', 'blastDate', 'mineSite', 'suppliedTonnes', 'blastedTonnes', 'salesTonnes', 'saleAmountInr', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'reporterName', 'blastDate', 'mineSite', 'benchCode', 'suppliedTonnes', 'blastedTonnes', 'salesTonnes', 'saleAmountInr', 'invoiceNo', 'invoiceDate', 'grnNo', 'paymentStatus', 'paymentRef', 'notes', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(reportId) &&
+                       isValidBlastReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['grnNo', 'invoiceNo', 'invoiceDate', 'paymentStatus', 'paymentRef', 'notes', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['grnNo', 'invoiceNo', 'invoiceDate', 'paymentStatus', 'paymentRef', 'suppliedTonnes', 'blastedTonnes', 'salesTonnes', 'saleAmountInr', 'notes', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(reportId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+
+    match /manpower_records/{recordId} {
+      allow get: if isAuthorizedMember() && isValidId(recordId) && (existing().userId == request.auth.uid || isSupervisor());
+      allow list: if isAuthorizedMember() && (existing().userId == request.auth.uid || isSupervisor());
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(recordId) &&
+                       isValidManpowerRecord(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'employeeName', 'assignedZone', 'payMonth', 'daysPresent', 'totalMonthDays', 'grossPayInr', 'pfContributionInr', 'esiContributionInr', 'netPayInr', 'paymentStatus', 'employmentStatus', 'noDuesCleared', 'fnfStatus', 'fnfAmountInr', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'employeeName', 'employeeCode', 'designation', 'phone', 'assignedZone', 'joiningDate', 'payMonth', 'uanPfNo', 'esicNo', 'daysPresent', 'totalMonthDays', 'grossPayInr', 'pfContributionInr', 'esiContributionInr', 'netPayInr', 'paymentStatus', 'employmentStatus', 'exitDate', 'noDuesCleared', 'fnfStatus', 'fnfAmountInr', 'remarks', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(recordId) &&
+                       isValidManpowerRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'employmentStatus', 'exitDate', 'noDuesCleared', 'fnfStatus', 'fnfAmountInr', 'remarks', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['daysPresent', 'grossPayInr', 'pfContributionInr', 'esiContributionInr', 'netPayInr', 'paymentStatus', 'employmentStatus', 'exitDate', 'noDuesCleared', 'fnfStatus', 'fnfAmountInr', 'remarks', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(recordId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+
+    match /work_tasks/{taskId} {
+      // Any signed-in colleague can read flagged notices or tasks assigned to their email/UID.
+      allow get: if isAuthorizedMember() && isValidId(taskId) && (
+        existing().userId == request.auth.uid ||
+        isSupervisor() ||
+        existing().noticeFlag == true ||
+        ('email' in request.auth.token && existing().assigneeEmail == request.auth.token.email)
+      );
+      allow list: if isAuthorizedMember() && (
+        existing().userId == request.auth.uid ||
+        isSupervisor() ||
+        existing().noticeFlag == true ||
+        ('email' in request.auth.token && existing().assigneeEmail == request.auth.token.email)
+      );
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(taskId) &&
+                       isValidWorkTask(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['userId', 'assignedByName', 'assigneeName', 'title', 'frequency', 'priority', 'dueDate', 'noticeFlag', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'assignedByName', 'assigneeName', 'assigneeEmail', 'title', 'instructions', 'frequency', 'priority', 'dueDate', 'noticeFlag', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(taskId) &&
+                       isValidWorkTask(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid || isSupervisor()) ||
+                         ('email' in request.auth.token && existing().assigneeEmail == request.auth.token.email &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (existing().noticeFlag == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(taskId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+
+    match /team_chat/{messageId} {
+      // Shared real-time discussion visible to all approved team members & admin.
+      allow get, list: if isAuthorizedMember();
+
+      allow create: if isAuthorizedMember() &&
+                       isValidId(messageId) &&
+                       isValidChatMessage(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().resolved == false &&
+                       incoming().keys().hasAll(['userId', 'senderName', 'messageType', 'messageText', 'resolved', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'senderName', 'senderJobRole', 'messageType', 'messageText', 'photoBase64', 'resolved', 'adminReply', 'createdAt', 'updatedAt']);
+
+      allow update: if isAuthorizedMember() &&
+                       isValidId(messageId) &&
+                       isValidChatMessage(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['messageText', 'resolved', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'adminReply', 'updatedAt']))
+                       );
+
+      allow delete: if isAuthorizedMember() && isValidId(messageId) && (existing().userId == request.auth.uid || isSupervisor());
+    }
+  }
+}

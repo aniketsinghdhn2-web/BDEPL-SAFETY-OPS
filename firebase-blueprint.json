@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Black Diamond Explosives team member profile and role metadata",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the team member" },
+        "displayName": { "type": "string", "description": "Full name shown on shift logs and reports" },
+        "email": { "type": "string", "description": "Google account email (PII restricted to owner and supervisor)" },
+        "role": { "type": "string", "enum": ["OPERATOR", "SUPERVISOR"], "description": "Team role; self-registration always starts as OPERATOR" },
+        "employeeCode": { "type": "string", "description": "Optional employee ID badge number" },
+        "assignedZone": { "type": "string", "enum": ["PLANT_10KM", "NOAMUNDI", "JODA_EAST", "KATAMATI", "WEST_BOKARO"] },
+        "shiftPreference": { "type": "string", "enum": ["SHIFT_A", "SHIFT_B", "SHIFT_C", "GENERAL"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on profile creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update" }
+      },
+      "required": ["userId", "displayName", "email", "role", "assignedZone", "shiftPreference", "createdAt", "updatedAt"]
+    },
+    "ShiftLog": {
+      "title": "ShiftLog",
+      "description": "Daily team member login / attendance check-in with PPE confirmation",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "shift": { "type": "string", "enum": ["SHIFT_A", "SHIFT_B", "SHIFT_C", "GENERAL"] },
+        "zone": { "type": "string", "enum": ["PLANT_10KM", "NOAMUNDI", "JODA_EAST", "KATAMATI", "WEST_BOKARO"] },
+        "shiftDate": { "type": "string", "description": "YYYY-MM-DD local shift date" },
+        "ppeConfirmed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["CHECKED_IN", "CHECKED_OUT"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberName", "shift", "zone", "shiftDate", "ppeConfirmed", "status", "createdAt", "updatedAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Near Miss, Unsafe Condition, Unsafe Act, and Incident log entries",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "reportType": { "type": "string", "enum": ["NEAR_MISS", "UNSAFE_CONDITION", "UNSAFE_ACT", "INCIDENT"] },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "location": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "immediateAction": { "type": "string" },
+        "supervisorNote": { "type": "string" },
+        "targetDate": { "type": "string" },
+        "photoBase64": { "type": "string", "description": "Compressed JPEG thumbnail proof encoded as Base64" },
+        "photoCaption": { "type": "string", "description": "Short caption for photo evidence" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_REVIEW", "CLOSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reporterName", "reportType", "severity", "location", "title", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ComplianceCheck": {
+      "title": "ComplianceCheck",
+      "description": "Statutory and Tata Steel vendor compliance inspection records",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "inspectorName": { "type": "string" },
+        "category": { "type": "string", "enum": ["PESO_EXPLOSIVES", "TATA_STEEL_MINES", "VEHICLE_FITNESS", "MAGAZINE_AUDIT", "PPE_SURVEY"] },
+        "siteLocation": { "type": "string" },
+        "permitRef": { "type": "string" },
+        "passedCount": { "type": "integer" },
+        "totalCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["COMPLIANT", "ACTION_REQUIRED", "NON_COMPLIANT"] },
+        "notes": { "type": "string" },
+        "verifierNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "inspectorName", "category", "siteLocation", "passedCount", "totalCount", "status", "createdAt", "updatedAt"]
+    },
+    "ToolAsset": {
+      "title": "ToolAsset",
+      "description": "Tools and explosives handling equipment tagging and condition logs",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "assetCode": { "type": "string" },
+        "toolName": { "type": "string" },
+        "category": { "type": "string", "enum": ["CHARGING_HOSE", "PUMP_UNIT", "GAS_DETECTOR", "EARTHING_KIT", "PPE_KIT", "TESTING_GAUGE", "VEHICLE_GEAR"] },
+        "tagStatus": { "type": "string", "enum": ["TAG_OK_GREEN", "INSPECTION_DUE_AMBER", "LOCKED_OUT_RED"] },
+        "assignedSite": { "type": "string" },
+        "assignedTo": { "type": "string" },
+        "lastInspectedBy": { "type": "string" },
+        "conditionNote": { "type": "string" },
+        "nextDueDate": { "type": "string" },
+        "photoBase64": { "type": "string", "description": "Compressed JPEG tool condition photo encoded as Base64" },
+        "photoCaption": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "assetCode", "toolName", "category", "tagStatus", "assignedSite", "lastInspectedBy", "createdAt", "updatedAt"]
+    },
+    "SmeDispatch": {
+      "title": "SmeDispatch",
+      "description": "Site Mixed Emulsion (SME) explosives dispatch trips from plant to Tata Steel mines",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "operatorName": { "type": "string" },
+        "tripCode": { "type": "string" },
+        "vehicleNo": { "type": "string" },
+        "mineSite": { "type": "string" },
+        "benchCode": { "type": "string" },
+        "driverName": { "type": "string" },
+        "productGrade": { "type": "string", "enum": ["SME_MATRIX", "BULK_EMULSION", "SENSITIZED_SME"] },
+        "quantityTonnes": { "type": "number" },
+        "escortVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["DISPATCHED", "AT_MINE", "CHARGING_DONE", "DELIVERED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "operatorName", "tripCode", "vehicleNo", "mineSite", "productGrade", "quantityTonnes", "escortVerified", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Read-only supervisor allowlist documents managed in Firebase Console"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Team member profiles (PII scoped to owner or verified supervisor)"
+    },
+    "/shift_logs/{logId}": {
+      "schema": { "$ref": "ShiftLog" },
+      "description": "Daily team attendance and PPE sign-in records"
+    },
+    "/safety_reports/{reportId}": {
+      "schema": { "$ref": "SafetyReport" },
+      "description": "Near Miss and unsafe condition/act reports"
+    },
+    "/compliance_checks/{checkId}": {
+      "schema": { "$ref": "ComplianceCheck" },
+      "description": "Statutory PESO and Tata Steel mine compliance inspections"
+    },
+    "/tools/{toolId}": {
+      "schema": { "$ref": "ToolAsset" },
+      "description": "Tools and equipment tagging and inspection status"
+    },
+    "/dispatches/{dispatchId}": {
+      "schema": { "$ref": "SmeDispatch" },
+      "description": "SME bulk emulsion explosives dispatch operations from plant to mines"
+    }
+  }
+}

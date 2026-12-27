@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">BD SafetyOps</string>
+    <string name="company_full_name">Black Diamond Explosives Pvt. Ltd.</string>
+    <string name="vendor_subtitle">BDEPL Safety &amp; Multi-Site Operations</string>
+    <string name="plant_radius_badge">BDEPL Safety Portal</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_in_subtitle">Authorized BDEPL personnel only. Complete your profile verification with role and ID proof to access safety logs, audits, tools, dispatch, and team chat.</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_safety">Safety</string>
+    <string name="nav_compliance">Audits</string>
+    <string name="nav_tools">Tools</string>
+    <string name="nav_dispatch">Dispatch</string>
+    <string name="supervisor_mode">Admin · All Sites</string>
+    <string name="operator_mode">Team · My Records</string>
+    <string name="shift_checkin_cta">Check In</string>
+    <string name="shift_checkout_cta">Check Out</string>
+    <string name="empty_safety_title">No safety logs recorded yet</string>
+    <string name="empty_safety_body">Record Unsafe Acts, Unsafe Conditions, Near Misses, JCC, or Mass Safety Meetings with optional photo evidence.</string>
+    <string name="empty_compliance_title">No compliance audits recorded yet</string>
+    <string name="empty_compliance_body">Log PESO explosives, magazine, vehicle fitness, PPE, and client site safety inspections.</string>
+    <string name="empty_tools_title">No tools registered yet</string>
+    <string name="empty_tools_body">Tag charging hoses, gas detectors, earthing kits, and PPE with Green, Amber, or Red lockout tags.</string>
+    <string name="empty_dispatch_title">No SME dispatches logged yet</string>
+    <string name="empty_dispatch_body">Track Site Mixed Emulsion bulk supply trips from BDEPL plants to all customer sites.</string>
+    <string name="supabase_sheet_title">Cloud Sync · Supabase</string>
+    <string name="supabase_sheet_subtitle">Sync BDEPL Safety &amp; Operations data with your web portal</string>
+    <string name="supabase_test_cta">Test Connection</string>
+    <string name="supabase_sync_cta">Sync All Data &amp; Photos</string>
+</resources>

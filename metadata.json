@@ -1,0 +1,6 @@
+{
+  "name": "BD SafetyOps",
+  "description": "Standardized safety management, compliance audits, tool tagging, shift attendance, blast and customer GRN tracking, work notices, team chat, and Site Mixed Emulsion (SME) supply operations for Black Diamond Explosives Pvt. Ltd. (BDEPL).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
